@@ -1,0 +1,75 @@
+#!/bin/bash
+
+# Script Cari User ID 1 & Show Password (Pterodactyl)
+# Wajib dijalankan sebagai root
+
+DB_NAME="panel"
+DB_USER="root"
+DB_PASS=""
+
+# Warna output
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+NC='\033[0m'
+
+# Cek koneksi database
+echo -e "${YELLOW}[*] Mencari user dengan ID 1...${NC}"
+
+# Ambil konfigurasi database dari .env
+if [ -f /var/www/pterodactyl/.env ]; then
+    DB_NAME=$(grep DB_DATABASE /var/www/pterodactyl/.env | cut -d '=' -f2)
+    DB_USER=$(grep DB_USERNAME /var/www/pterodactyl/.env | cut -d '=' -f2)
+    DB_PASS=$(grep DB_PASSWORD /var/www/pterodactyl/.env | cut -d '=' -f2)
+fi
+
+# Query cari user ID 1
+USER_DATA=$(mysql -u$DB_USER -p$DB_PASS -D$DB_NAME -se "SELECT id, email, username, password, suspended FROM users WHERE id=1;")
+
+if [ -z "$USER_DATA" ]; then
+    echo -e "${RED}[!] User dengan ID 1 tidak ditemukan${NC}"
+    exit 1
+fi
+
+# Parsing hasil
+ID=$(echo $USER_DATA | awk '{print $1}')
+EMAIL=$(echo $USER_DATA | awk '{print $2}')
+USERNAME=$(echo $USER_DATA | awk '{print $3}')
+PASSWORD_HASH=$(echo $USER_DATA | awk '{print $4}')
+SUSPENDED=$(echo $USER_DATA | awk '{print $5}')
+
+# Tampilkan hasil
+echo -e "${GREEN}========== USER DITEMUKAN ==========${NC}"
+echo -e "ID        : ${YELLOW}$ID${NC}"
+echo -e "Email     : ${GREEN}$EMAIL${NC}"
+echo -e "Username  : ${GREEN}$USERNAME${NC}"
+echo -e "Suspended : $( [ $SUSPENDED == 0 ] && echo "${GREEN}Tidak${NC}" || echo "${RED}Ya${NC}" )"
+echo -e "Password  : ${YELLOW}$PASSWORD_HASH (hash bcrypt)${NC}"
+echo -e "${GREEN}====================================${NC}"
+
+# Opsi reset password otomatis
+echo ""
+read -p "Reset password user ini? (y/n): " RESET
+if [[ "$RESET" == "y" || "$RESET" == "Y" ]]; then
+    NEW_PASS=$(openssl rand -base64 12)
+    cd /var/www/pterodactyl
+    php artisan pterodactyl:user $EMAIL --password=$NEW_PASS
+    
+    echo -e "${GREEN}====================================${NC}"
+    echo -e "Password baru: ${YELLOW}$NEW_PASS${NC}"
+    echo -e "${GREEN}Simpan password ini dengan aman!${NC}"
+    
+    # Log hasil
+    echo "[$(date)] Reset password untuk ID 1 ($EMAIL) - Password: $NEW_PASS" >> /root/password_reset.log
+fi
+
+# Opsi buka suspend
+if [ $SUSPENDED == 1 ]; then
+    echo ""
+    read -p "Buka suspend user ini? (y/n): " UNSUSPEND
+    if [[ "$UNSUSPEND" == "y" || "$UNSUSPEND" == "Y" ]]; then
+        cd /var/www/pterodactyl
+        php artisan pterodactyl:user $EMAIL --unsuspend
+        echo -e "${GREEN}[✓] User berhasil dibuka${NC}"
+    fi
+fi
